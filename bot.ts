@@ -32,8 +32,12 @@ if (!DRY_RUN && !/^[0-9a-f]{8}$/.test(COMMIT8)) {
 }
 
 export interface Leg {
-  // YES-side symbol as listed; `side` picks the contract actually bought.
+  // YES-side symbol as listed (for quoting); `side` picks the contract
+  // actually bought. Truncated symbols carry a per-side hash suffix,
+  // so the NO symbol is not always the YES symbol with _YES swapped:
+  // legs where it differs name their traded symbol explicitly.
   yesSymbol: string;
+  symbol?: string;
   side: "YES" | "NO";
   theme: string;
 }
@@ -48,16 +52,16 @@ export const LEGS: Leg[] = [
   { yesSymbol: "WILL_THE_IRANIAN_REGIME_FALL_BY_THE_END_OF_2026_YES.POLYMARKET", side: "NO", theme: "regime" },
   { yesSymbol: "WILL_CHINA_INVADE_TAIWAN_BEFORE_2027_YES.POLYMARKET", side: "NO", theme: "invasion" },
   { yesSymbol: "WILL_THE_US_INVADE_IRAN_BEFORE_2027_YES.POLYMARKET", side: "NO", theme: "invasion" },
-  { yesSymbol: "WILL_BITCOIN_DIP_TO_35000_BY_DECEMBER_31_4E49E495_YES.POLYMARKET", side: "NO", theme: "bitcoin" },
-  { yesSymbol: "WILL_BITCOIN_DIP_TO_40000_BY_DECEMBER_31_35E8DE1B_YES.POLYMARKET", side: "NO", theme: "bitcoin" },
+  { yesSymbol: "WILL_BITCOIN_DIP_TO_35000_BY_DECEMBER_31_4E49E495_YES.POLYMARKET", symbol: "WILL_BITCOIN_DIP_TO_35000_BY_DECEMBER_31_E4B4F639_NO.POLYMARKET", side: "NO", theme: "bitcoin" },
+  { yesSymbol: "WILL_BITCOIN_DIP_TO_40000_BY_DECEMBER_31_35E8DE1B_YES.POLYMARKET", symbol: "WILL_BITCOIN_DIP_TO_40000_BY_DECEMBER_31_5AFB6E1A_NO.POLYMARKET", side: "NO", theme: "bitcoin" },
   { yesSymbol: "WILL_BITCOIN_REACH_55K_IN_DECEMBER_2026_YES.POLYMARKET", side: "NO", theme: "bitcoin" },
   { yesSymbol: "ISRAEL_X_IRAN_CEASEFIRE_CONTINUES_THROUG_4D0D0E11_YES.POLYMARKET", side: "YES", theme: "ceasefire" },
   { yesSymbol: "WILL_NICOLS_MADURO_BE_THE_LEADER_OF_VENE_B71919E5_YES.POLYMARKET", side: "YES", theme: "leadership" },
-  { yesSymbol: "WILL_XAI_HAVE_THE_BEST_AI_MODEL_AT_THE_E_706E2109_YES.POLYMARKET", side: "NO", theme: "ai-model" },
+  { yesSymbol: "WILL_XAI_HAVE_THE_BEST_AI_MODEL_AT_THE_E_706E2109_YES.POLYMARKET", symbol: "WILL_XAI_HAVE_THE_BEST_AI_MODEL_AT_THE_EN_832E43E9_NO.POLYMARKET", side: "NO", theme: "ai-model" },
   { yesSymbol: "CUBAN_REGIME_FALLS_IN_2026_YES.POLYMARKET", side: "NO", theme: "regime" },
   { yesSymbol: "WILL_THE_US_INVADE_CUBA_IN_2026_YES.POLYMARKET", side: "NO", theme: "invasion" },
-  { yesSymbol: "WILL_ANTHROPIC_HAVE_THE_BEST_AI_MODEL_AT_8A76580C_YES.POLYMARKET", side: "NO", theme: "ai-model" },
-  { yesSymbol: "WILL_DELCY_RODRGUEZ_BE_THE_LEADER_OF_VEN_1284F562_YES.POLYMARKET", side: "NO", theme: "leadership" },
+  { yesSymbol: "WILL_ANTHROPIC_HAVE_THE_BEST_AI_MODEL_AT_8A76580C_YES.POLYMARKET", symbol: "WILL_ANTHROPIC_HAVE_THE_BEST_AI_MODEL_AT_99047CD2_NO.POLYMARKET", side: "NO", theme: "ai-model" },
+  { yesSymbol: "WILL_DELCY_RODRGUEZ_BE_THE_LEADER_OF_VEN_1284F562_YES.POLYMARKET", symbol: "WILL_DELCY_RODRGUEZ_BE_THE_LEADER_OF_VENE_8A3211AA_NO.POLYMARKET", side: "NO", theme: "leadership" },
 ];
 
 // Confidence tiers: a 0.999 ask is a near-lock and earns the largest
@@ -72,6 +76,7 @@ export function qtyForAsk(ask: number): number {
 }
 
 export function sideSymbol(leg: Leg): string {
+  if (leg.symbol) return leg.symbol;
   return leg.side === "YES"
     ? leg.yesSymbol
     : leg.yesSymbol.replace(/_YES\./, "_NO.");
@@ -158,7 +163,9 @@ export async function run() {
       );
       continue;
     }
-    const res = await api("/v1/orders", {
+    let res;
+    try {
+      res = await api("/v1/orders", {
       method: "POST",
       body: JSON.stringify({
         client_order_id: clientOrderId,
@@ -169,7 +176,11 @@ export async function run() {
         time_in_force: "day",
         qty: String(qty),
       }),
-    });
+      });
+    } catch (e) {
+      console.log(`refused ${symbol} ${clientOrderId}: ${(e as Error).message}`);
+      continue;
+    }
     const o = res.order ?? res;
     console.log(
       `buy ${qty} ${symbol} ask~${ask.toFixed(4)} id=${o.id ?? "ok"} ` +
